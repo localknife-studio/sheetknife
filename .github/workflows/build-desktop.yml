@@ -1,0 +1,61 @@
+name: Build Desktop & MSIX
+
+on:
+  push:
+    tags:
+      - "v*"
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v4
+      - run: uv python install 3.12
+      - run: uv sync
+      - run: uv pip install pyinstaller
+
+      - name: Build SheetKnife.exe
+        run: |
+          uv run pyinstaller --noconfirm --onefile --windowed `
+            --name "SheetKnife" `
+            --icon "packaging/windows/Assets/app.ico" `
+            --collect-all nicegui `
+            src/sheetknife/app.py
+
+      - name: Package MSIX for Microsoft Store
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path msix_stage/Assets
+          Copy-Item dist/SheetKnife.exe msix_stage/SheetKnife.exe
+          Copy-Item packaging/windows/AppxManifest.xml msix_stage/AppxManifest.xml
+          Copy-Item packaging/windows/Assets/*.png msix_stage/Assets/
+          $makeappx = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\makeappx.exe" | Select-Object -Last 1
+          & $makeappx.FullName pack /d msix_stage /p dist/SheetKnife.msix /o
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/SheetKnife.exe
+            dist/SheetKnife.msix
+
+  build-macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v4
+      - run: uv python install 3.12
+      - run: uv sync
+      - run: uv pip install pyinstaller
+
+      - name: Build SheetKnife.app
+        run: |
+          uv run pyinstaller --noconfirm --windowed \
+            --name "SheetKnife" \
+            --collect-all nicegui \
+            src/sheetknife/app.py
+          ditto -c -k --sequesterRsrc --keepParent dist/SheetKnife.app dist/SheetKnife-macOS.zip
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: dist/SheetKnife-macOS.zip
